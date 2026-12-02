@@ -4,9 +4,9 @@
 * **Minor:** Small programs and feature implementations.
 * **Bug:** Hot fixes and error resolutions.
 
-**Current Version:** `1-0-0`
+**Current Version:** `1-0-1`
 
-Version = 1-0-0
+Version = 1-0-1
 
 ----------------------------------------------------------------
 ### (1-0-0 | 2/12/2026)
