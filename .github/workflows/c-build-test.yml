@@ -1,10 +1,13 @@
-name: C Compile Check
+name: C Compile & Version Check
 
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -110,4 +113,3 @@ jobs:
           else
             echo "Tag $TAG already exists."
           fi
-                 
