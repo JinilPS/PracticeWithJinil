@@ -1,10 +1,13 @@
-name: C Compile Check
+name: C Compile & Version Check
 
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -35,4 +38,78 @@ jobs:
               gcc -Wall -Wextra "$file" -o "build/$(basename "${file%.c}")"
             fi
           done
-          
+
+  version-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR branch with history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate Version.md increment and consistency
+        run: |
+          git fetch origin main
+
+          # 1. Verify Version.md was changed in this PR
+          if git diff --quiet origin/main...HEAD -- Version.md; then
+            echo "::error::Version.md was not updated! Please increment the version before merging."
+            exit 1
+          fi
+
+          # 2. Extract both version fields from the PR's Version.md
+          CURR_VER=$(grep -E '^\*\*Current Version:\*\*' Version.md | grep -oE '[0-9]+-[0-9]+-[0-9]+' | head -n 1)
+          EQ_VER=$(grep -E '^Version\s*=' Version.md | grep -oE '[0-9]+-[0-9]+-[0-9]+' | head -n 1)
+
+          if [ -z "$CURR_VER" ] || [ -z "$EQ_VER" ]; then
+            echo "::error::Could not find both '**Current Version:** X-X-X' and 'Version = X-X-X' in Version.md."
+            exit 1
+          fi
+
+          # 3. Ensure both lines in Version.md match each other
+          if [ "$CURR_VER" != "$EQ_VER" ]; then
+            echo "::error::Mismatch in Version.md! Current Version ($CURR_VER) does not match Version = ($EQ_VER)."
+            exit 1
+          fi
+
+          # 4. Get main's current version and verify the new version is higher
+          MAIN_VER=$(git show origin/main:Version.md | grep -E '^\*\*Current Version:\*\*' | grep -oE '[0-9]+-[0-9]+-[0-9]+' | head -n 1)
+          echo "Main version: $MAIN_VER -> PR version: $CURR_VER"
+
+          # Convert X-Y-Z into comparable integers (e.g., 1-0-2 -> 1000002)
+          to_num() {
+            IFS='-' read -r major minor patch <<< "$1"
+            echo $((major * 1000000 + minor * 1000 + patch))
+          }
+
+          if [ $(to_num "$CURR_VER") -le $(to_num "$MAIN_VER") ]; then
+            echo "::error::New version ($CURR_VER) must be greater than main's version ($MAIN_VER)."
+            exit 1
+          fi
+
+          echo "Version check passed: $MAIN_VER -> $CURR_VER"
+
+  auto-tag:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create and push tag from Version.md
+        run: |
+          VER=$(grep -E '^\*\*Current Version:\*\*' Version.md | grep -oE '[0-9]+-[0-9]+-[0-9]+' | head -n 1)
+          TAG="v$VER"
+          if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "Release $TAG"
+            git push origin "$TAG"
+            echo "Created and pushed tag $TAG"
+          else
+            echo "Tag $TAG already exists."
+          fi
